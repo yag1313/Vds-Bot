@@ -10,6 +10,7 @@ import json
 import threading
 import http.server
 import socketserver
+import resource
 
 try:
     import telebot
@@ -32,6 +33,22 @@ running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
 
+MAX_BOTS = 999999  # sinir yok
+
+# Alt botun telebot'unu koduna dokunmadan tek thread'e zorlayan sitecustomize icerigi
+SITECUSTOMIZE_CODE = (
+    "try:\n"
+    "    import telebot\n"
+    "    _orig_init = telebot.TeleBot.__init__\n"
+    "    def _patched_init(self, token, *args, **kwargs):\n"
+    "        kwargs['threaded'] = False\n"
+    "        kwargs['num_threads'] = 1\n"
+    "        return _orig_init(self, token, *args, **kwargs)\n"
+    "    telebot.TeleBot.__init__ = _patched_init\n"
+    "except Exception:\n"
+    "    pass\n"
+)
+
 if not TOKEN or TOKEN == "TOKEN GIR CANO":
     print("TOKEN env degiskeni girilmemis.")
     sys.exit(1)
@@ -52,11 +69,82 @@ def _run_health():
         def log_message(self, *a):
             pass
 
-    with socketserver.TCPServer(("0.0.0.0", port), H) as s:
+    class ReusableTCPServer(socketserver.ThreadingTCPServer):
+        allow_reuse_address = True
+
+    with ReusableTCPServer(("0.0.0.0", port), H) as s:
         s.serve_forever()
 
 
 threading.Thread(target=_run_health, daemon=True).start()
+
+
+# --- Alt surec baslatma (thread hatasini kokten keser) ---
+def alt_bot_baslat(yol):
+    log = open(yol + ".log", "ab")
+
+    env = os.environ.copy()
+    env["MALLOC_ARENA_MAX"] = "2"
+    env["OPENBLAS_NUM_THREADS"] = "1"
+    env["OMP_NUM_THREADS"] = "1"
+    env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONMALLOC"] = "malloc"
+
+    # Alt botun klasorune sitecustomize.py birak -> telebot otomatik threaded=False
+    bot_dir = os.path.dirname(os.path.abspath(yol))
+    try:
+        sc_path = os.path.join(bot_dir, "sitecustomize.py")
+        if not os.path.exists(sc_path):
+            with open(sc_path, "w", encoding="utf-8") as f:
+                f.write(SITECUSTOMIZE_CODE)
+    except Exception:
+        pass
+
+    env["PYTHONPATH"] = bot_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+
+    def _limit():
+        try:
+            soft, hard = resource.getrlimit(resource.RLIMIT_NPROC)
+            limit = 1024
+            if hard != resource.RLIM_INFINITY:
+                limit = min(limit, hard)
+            resource.setrlimit(resource.RLIMIT_NPROC, (limit, hard))
+        except Exception:
+            pass
+
+    p = subprocess.Popen(
+        [sys.executable, yol],
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        env=env,
+        preexec_fn=_limit,
+        close_fds=True,
+    )
+    return p
+
+
+def temizle_olu():
+    with kilit:
+        for dosya, p in list(running_processes.items()):
+            if p.poll() is not None:
+                del running_processes[dosya]
+
+
+def surec_oldur(dosya):
+    with kilit:
+        p = running_processes.get(dosya)
+        if not p:
+            return False
+        p.terminate()
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+        except Exception:
+            pass
+        del running_processes[dosya]
+        return True
 
 
 def ana_menu():
@@ -136,6 +224,7 @@ def callback(call):
         bot.register_next_step_handler(msg, baslat_adim)
 
     elif data == "list_files":
+        temizle_olu()
         dosyalar = [f for f in os.listdir(UPLOAD_FOLDER) if f.endswith(".py")]
         if not dosyalar:
             bot.edit_message_text("📂 Hic dosya yok cano.", chat_id, call.message.id, reply_markup=ana_menu())
@@ -145,6 +234,7 @@ def callback(call):
             durum = "🟢 Calisiyor" if f in running_processes else "🔴 Durdu"
             boyut = os.path.getsize(os.path.join(UPLOAD_FOLDER, f)) // 1024
             msg += f"• <b>{f}</b> ({boyut} KB) — {durum}\n"
+        msg += f"\n🤖 Aktif bot: {len(running_processes)} (sinir yok)"
         bot.edit_message_text(msg, chat_id, call.message.id, reply_markup=ana_menu())
 
     elif data == "dev":
@@ -158,10 +248,7 @@ def callback(call):
     elif data.startswith("confirm_delete_"):
         dosya = data.replace("confirm_delete_", "")
         yol = os.path.join(UPLOAD_FOLDER, dosya)
-        with kilit:
-            if dosya in running_processes:
-                running_processes[dosya].terminate()
-                del running_processes[dosya]
+        surec_oldur(dosya)
         if os.path.exists(yol):
             os.remove(yol)
             bot.edit_message_text(f"🗑 Silindi: {dosya}", chat_id, call.message.id, reply_markup=ana_menu())
@@ -176,10 +263,7 @@ def callback(call):
         dosya = parcalar[2]
         hedef_uid = int(parcalar[3])
         yol = os.path.join(UPLOAD_FOLDER, dosya)
-        with kilit:
-            if dosya in running_processes:
-                running_processes[dosya].terminate()
-                del running_processes[dosya]
+        surec_oldur(dosya)
         if os.path.exists(yol):
             os.remove(yol)
             bot.edit_message_text(f"🗑 Silindi: {dosya}", chat_id, call.message.id)
@@ -205,13 +289,10 @@ def callback(call):
             bot.answer_callback_query(call.id, "Yetkin yok.")
             return
         dosya = data.split("_")[2]
-        with kilit:
-            if dosya in running_processes:
-                running_processes[dosya].terminate()
-                del running_processes[dosya]
-                bot.edit_message_text(f"⛔ Durduruldu: {dosya}", chat_id, call.message.id)
-                return
-        bot.answer_callback_query(call.id, "Bot calismiyor.")
+        if surec_oldur(dosya):
+            bot.edit_message_text(f"⛔ Durduruldu: {dosya}", chat_id, call.message.id)
+        else:
+            bot.answer_callback_query(call.id, "Bot calismiyor.")
 
 
 def dosya_sil_adim(message):
@@ -238,7 +319,11 @@ def kutuphane_kur_adim(message):
 
 
 def bot_olustur_adim(message):
+    temizle_olu()
     kod = message.text
+    if len(kod) > 3800:
+        bot.reply_to(message, "⚠️ Kod cok uzun (Telegram limiti). Dosya olarak gonder.")
+        return
     dosya = f"clowin_bot_{int(time.time())}.py"
     yol = os.path.join(UPLOAD_FOLDER, dosya)
     with open(yol, "w", encoding="utf-8") as f:
@@ -247,37 +332,35 @@ def bot_olustur_adim(message):
     for i in range(1, 6):
         bot.edit_message_text(f"⏳ Baslatiliyor {i*20}%", message.chat.id, msg.id)
         time.sleep(0.4)
-    log = open(yol + ".log", "ab")
-    p = subprocess.Popen([sys.executable, yol], stdout=log, stderr=subprocess.STDOUT)
+    p = alt_bot_baslat(yol)
     running_processes[dosya] = p
-    bot.edit_message_text(f"✅ Olusturuldu ve baslatildi: {dosya}", message.chat.id, msg.id, reply_markup=ana_menu())
+    bot.edit_message_text(
+        f"✅ Olusturuldu ve baslatildi: {dosya} ({len(running_processes)} aktif)",
+        message.chat.id, msg.id, reply_markup=ana_menu()
+    )
 
 
 def durdur_adim(message):
     dosya = message.text.strip()
-    with kilit:
-        if dosya in running_processes:
-            running_processes[dosya].terminate()
-            del running_processes[dosya]
-            bot.reply_to(message, f"⛔ Durduruldu: {dosya}")
-            return
+    if surec_oldur(dosya):
+        bot.reply_to(message, f"⛔ Durduruldu: {dosya}")
+        return
     bot.reply_to(message, "❌ Bot calismiyor.")
 
 
 def baslat_adim(message):
+    temizle_olu()
     dosya = message.text.strip()
     yol = os.path.join(UPLOAD_FOLDER, dosya)
     if not os.path.exists(yol):
         bot.reply_to(message, "❌ Dosya yok.")
         return
-    with kilit:
-        if dosya in running_processes:
-            bot.reply_to(message, "⚠️ Zaten calisiyor.")
-            return
-    log = open(yol + ".log", "ab")
-    p = subprocess.Popen([sys.executable, yol], stdout=log, stderr=subprocess.STDOUT)
+    if dosya in running_processes:
+        bot.reply_to(message, "⚠️ Zaten calisiyor.")
+        return
+    p = alt_bot_baslat(yol)
     running_processes[dosya] = p
-    bot.reply_to(message, f"🟢 Baslatildi: {dosya}")
+    bot.reply_to(message, f"🟢 Baslatildi: {dosya} ({len(running_processes)} aktif)")
 
 
 @bot.message_handler(content_types=["document"])
@@ -289,20 +372,17 @@ def dosya_geldi(message):
     if not doc.file_name.endswith(".py"):
         bot.reply_to(message, "❌ Sadece .py dosyasi kabul ediyorum.")
         return
+    temizle_olu()
     bilgi = bot.get_file(doc.file_id)
     yol = os.path.join(UPLOAD_FOLDER, doc.file_name)
     indirilen = bot.download_file(bilgi.file_path)
     with open(yol, "wb") as f:
         f.write(indirilen)
     bot.reply_to(message, f"📁 Yuklendi: {doc.file_name}")
-    with kilit:
-        if doc.file_name in running_processes:
-            running_processes[doc.file_name].terminate()
-            del running_processes[doc.file_name]
-    log = open(yol + ".log", "ab")
-    p = subprocess.Popen([sys.executable, yol], stdout=log, stderr=subprocess.STDOUT)
+    surec_oldur(doc.file_name)
+    p = alt_bot_baslat(yol)
     running_processes[doc.file_name] = p
-    bot.reply_to(message, f"✅ Calistirildi: {doc.file_name}")
+    bot.reply_to(message, f"✅ Calistirildi: {doc.file_name} ({len(running_processes)} aktif)")
     if message.from_user.id != DEVELOPER_ID and DEVELOPER_ID:
         butonlar = types.InlineKeyboardMarkup()
         butonlar.add(
