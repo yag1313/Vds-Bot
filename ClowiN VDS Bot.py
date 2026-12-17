@@ -285,4 +285,29 @@ def dosya_geldi(message):
             pass
 
 print("🚀 CLOWİN Bot Hosting calisiyor...")
+# --- Render Web Service portu ---
+import http.server, socketserver
+
+def _run_health():
+    port = int(os.environ.get("PORT", "8080"))
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+        def log_message(self, *a): pass
+    with socketserver.TCPServer(("0.0.0.0", port), H) as s:
+        s.serve_forever()
+
+threading.Thread(target=_run_health, daemon=True).start()# --- Render Web Service portu ---
+import http.server, socketserver
+
+def _run_health():
+    port = int(os.environ.get("PORT", "8080"))
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+        def log_message(self, *a): pass
+    with socketserver.TCPServer(("0.0.0.0", port), H) as s:
+        s.serve_forever()
+
+threading.Thread(target=_run_health, daemon=True).start()
 bot.infinity_polling()
