@@ -38,12 +38,9 @@ running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
 
-# 409 kalkani: alt botun token'ini Telegram API'den kontrol eder, baska bir yerde
-# polling varsa oraya "drop_pending_updates" ve webhook temizligi atar.
 SITECUSTOMIZE_CODE = r'''
 import os, sys, builtins, asyncio
 
-# 1) telebot: thread acmasin
 try:
     import telebot
     _orig_tb = telebot.TeleBot.__init__
@@ -55,7 +52,6 @@ try:
 except Exception:
     pass
 
-# 2) Telethon: input() sormadan otomatik cevapla
 try:
     _phone = os.environ.get("ALT_PHONE", "")
     _token = os.environ.get("ALT_BOT_TOKEN", "")
@@ -72,24 +68,23 @@ try:
             return _pass
         return ""
     builtins.input = _safe_input
-
-    try:
-        import telethon
-        _orig_start = telethon.TelegramClient.start
-        async def _patched_start(self, phone=None, bot_token=None, *a, **kw):
-            if phone is None and not bot_token:
-                if os.environ.get("ALT_BOT_TOKEN"):
-                    bot_token = os.environ["ALT_BOT_TOKEN"]
-                elif os.environ.get("ALT_PHONE"):
-                    phone = os.environ["ALT_PHONE"]
-            return await _orig_start(self, phone=phone, bot_token=bot_token, *a, **kw)
-        telethon.TelegramClient.start = _patched_start
-    except Exception:
-        pass
 except Exception:
     pass
 
-# 3) Asyncio loop güvenliği
+try:
+    import telethon
+    _orig_start = telethon.TelegramClient.start
+    async def _patched_start(self, phone=None, bot_token=None, *a, **kw):
+        if phone is None and not bot_token:
+            if os.environ.get("ALT_BOT_TOKEN"):
+                bot_token = os.environ["ALT_BOT_TOKEN"]
+            elif os.environ.get("ALT_PHONE"):
+                phone = os.environ["ALT_PHONE"]
+        return await _orig_start(self, phone=phone, bot_token=bot_token, *a, **kw)
+    telethon.TelegramClient.start = _patched_start
+except Exception:
+    pass
+
 try:
     _orig_get_loop = asyncio.get_event_loop
     def _safe_get_loop(*a, **kw):
@@ -119,17 +114,13 @@ def webhook_temizle(tok):
 
 
 def token_temizle_409(tok):
-    """Ayni token'a baska bir yerden getUpdates gidiyorsa oturumu dusur."""
     if not tok or ":" not in tok:
         return
     try:
-        # 1) webhook + pending temizle
         urllib.request.urlopen(
             f"https://api.telegram.org/bot{tok}/deleteWebhook?drop_pending_updates=true",
             timeout=10,
         ).read()
-        # 2) getUpdates'i bir kez kisa timeout ile cagir: baska baglanti varsa Telegram 409 doner,
-        #    bu cagri yeni oturumu baslatir ve eskisini duser.
         urllib.request.urlopen(
             f"https://api.telegram.org/bot{tok}/getUpdates?timeout=0&limit=1",
             timeout=10,
@@ -223,7 +214,6 @@ def alt_bot_baslat(yol, chat_id=None):
 
     sitecustomize_birak(hedefler)
 
-    # 409 kalkani: alt botun token'ini bul, oturumu once sifirla
     alt_tok = token_bul_koddan(yol)
     if alt_tok:
         token_temizle_409(alt_tok)
@@ -407,7 +397,6 @@ def callback(call):
         hepsini_durdur()
         bot.edit_message_text("🔌 Bot kapatiliyor...", chat_id, call.message.id)
         time.sleep(0.5)
-        # Render container'i tamamen kapat (port kapaninca Render yeniden baslatmaz)
         try:
             os._exit(0)
         except Exception:
@@ -459,7 +448,7 @@ def callback(call):
             bot.edit_message_text(f"🗑 Silindi: {dosya}", chat_id, call.message.id)
             try:
                 bot.send_message(hedef_uid, f"❌ Dosyan silindi: {dosya}")
-            except:
+            except Exception:
                 pass
 
     elif data.startswith("dev_ban_"):
@@ -471,7 +460,7 @@ def callback(call):
         bot.edit_message_text(f"⛔ Banlandi: {hedef_uid}", chat_id, call.message.id)
         try:
             bot.send_message(hedef_uid, "❌ Developer tarafindan banlandin.")
-        except:
+        except Exception:
             pass
 
     elif data.startswith("dev_stop_"):
@@ -588,4 +577,20 @@ def dosya_geldi(message):
     if message.from_user.id != DEVELOPER_ID and DEVELOPER_ID:
         butonlar = types.InlineKeyboardMarkup()
         butonlar.add(
-            types.InlineKeyboardButton("🗑 Sil", callback_data=f"dev_d
+            types.InlineKeyboardButton("🗑 Sil", callback_data=f"dev_delete_{doc.file_name}_{message.from_user.id}"),
+            types.InlineKeyboardButton("⛔ Banla", callback_data=f"dev_ban_{message.from_user.id}"),
+            types.InlineKeyboardButton("⛔ Durdur", callback_data=f"dev_stop_{doc.file_name}")
+        )
+        boyut = os.path.getsize(yol) // 1024
+        try:
+            bot.send_message(
+                DEVELOPER_ID,
+                f"📤 Yeni dosya yuklendi\n\n"
+                f"• Ad: {doc.file_name}\n"
+                f"• Boyut: {boyut} KB\n"
+                f"• User: @{message.from_user.username or message.from_user.first_name}\n"
+                f"• ID: {message.from_user.id}",
+                reply_markup=butonlar
+            )
+        except Exception:
+ 
