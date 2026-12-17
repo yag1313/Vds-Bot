@@ -33,8 +33,6 @@ running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
 
-MAX_BOTS = 999999  # sinir yok
-
 # Alt botun telebot'unu koduna dokunmadan tek thread'e zorlayan sitecustomize icerigi
 SITECUSTOMIZE_CODE = (
     "try:\n"
@@ -79,9 +77,27 @@ def _run_health():
 threading.Thread(target=_run_health, daemon=True).start()
 
 
-# --- Alt surec baslatma (thread hatasini kokten keser) ---
-def alt_bot_baslat(yol):
-    log = open(yol + ".log", "ab")
+def sitecustomize_birak(klasorler):
+    for d in klasorler:
+        try:
+            os.makedirs(d, exist_ok=True)
+            pth = os.path.join(d, "sitecustomize.py")
+            if not os.path.exists(pth):
+                with open(pth, "w", encoding="utf-8") as f:
+                    f.write(SITECUSTOMIZE_CODE)
+        except Exception:
+            pass
+
+
+def alt_bot_baslat(yol, chat_id=None):
+    log_yol = yol + ".log"
+    log = open(log_yol, "ab")
+
+    bot_dir = os.path.dirname(os.path.abspath(yol))
+    kok_dir = os.path.abspath(".")
+    up_dir = os.path.abspath(UPLOAD_FOLDER)
+
+    sitecustomize_birak([bot_dir, kok_dir, up_dir])
 
     env = os.environ.copy()
     env["MALLOC_ARENA_MAX"] = "2"
@@ -90,17 +106,10 @@ def alt_bot_baslat(yol):
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONMALLOC"] = "malloc"
 
-    # Alt botun klasorune sitecustomize.py birak -> telebot otomatik threaded=False
-    bot_dir = os.path.dirname(os.path.abspath(yol))
-    try:
-        sc_path = os.path.join(bot_dir, "sitecustomize.py")
-        if not os.path.exists(sc_path):
-            with open(sc_path, "w", encoding="utf-8") as f:
-                f.write(SITECUSTOMIZE_CODE)
-    except Exception:
-        pass
-
-    env["PYTHONPATH"] = bot_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    yollar = [bot_dir, up_dir, kok_dir]
+    if env.get("PYTHONPATH"):
+        yollar.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(yollar)
 
     def _limit():
         try:
@@ -119,7 +128,28 @@ def alt_bot_baslat(yol):
         env=env,
         preexec_fn=_limit,
         close_fds=True,
+        cwd=bot_dir,
     )
+
+    # 1.2 sn bekle: aninda coktu mu?
+    time.sleep(1.2)
+    if p.poll() is not None:
+        try:
+            with open(log_yol, "r", encoding="utf-8", errors="replace") as f:
+                satirlar = f.read().strip().splitlines()[-6:]
+            cikti = "\n".join(satirlar) or "(bos log)"
+        except Exception as e:
+            cikti = f"(log okunamadi: {e})"
+        print(f"[alt bot coktu] {os.path.basename(yol)}\n{cikti}")
+        if chat_id:
+            try:
+                bot.send_message(
+                    chat_id,
+                    f"⚠️ <b>{os.path.basename(yol)}</b> baslar baslamaz coktu:\n"
+                    f"<pre>{cikti[:3500]}</pre>",
+                )
+            except Exception:
+                pass
     return p
 
 
@@ -332,12 +362,18 @@ def bot_olustur_adim(message):
     for i in range(1, 6):
         bot.edit_message_text(f"⏳ Baslatiliyor {i*20}%", message.chat.id, msg.id)
         time.sleep(0.4)
-    p = alt_bot_baslat(yol)
+    p = alt_bot_baslat(yol, message.chat.id)
     running_processes[dosya] = p
-    bot.edit_message_text(
-        f"✅ Olusturuldu ve baslatildi: {dosya} ({len(running_processes)} aktif)",
-        message.chat.id, msg.id, reply_markup=ana_menu()
-    )
+    if p.poll() is None:
+        bot.edit_message_text(
+            f"✅ Olusturuldu ve baslatildi: {dosya} ({len(running_processes)} aktif)",
+            message.chat.id, msg.id, reply_markup=ana_menu()
+        )
+    else:
+        bot.edit_message_text(
+            f"❌ Baslatilamadi (coktu): {dosya} — log yukarida",
+            message.chat.id, msg.id, reply_markup=ana_menu()
+        )
 
 
 def durdur_adim(message):
@@ -358,9 +394,12 @@ def baslat_adim(message):
     if dosya in running_processes:
         bot.reply_to(message, "⚠️ Zaten calisiyor.")
         return
-    p = alt_bot_baslat(yol)
+    p = alt_bot_baslat(yol, message.chat.id)
     running_processes[dosya] = p
-    bot.reply_to(message, f"🟢 Baslatildi: {dosya} ({len(running_processes)} aktif)")
+    if p.poll() is None:
+        bot.reply_to(message, f"🟢 Baslatildi: {dosya} ({len(running_processes)} aktif)")
+    else:
+        bot.reply_to(message, f"❌ Baslatilamadi (coktu): {dosya} — log yukarida")
 
 
 @bot.message_handler(content_types=["document"])
@@ -380,9 +419,12 @@ def dosya_geldi(message):
         f.write(indirilen)
     bot.reply_to(message, f"📁 Yuklendi: {doc.file_name}")
     surec_oldur(doc.file_name)
-    p = alt_bot_baslat(yol)
+    p = alt_bot_baslat(yol, message.chat.id)
     running_processes[doc.file_name] = p
-    bot.reply_to(message, f"✅ Calistirildi: {doc.file_name} ({len(running_processes)} aktif)")
+    if p.poll() is None:
+        bot.reply_to(message, f"✅ Calistirildi: {doc.file_name} ({len(running_processes)} aktif)")
+    else:
+        bot.reply_to(message, f"❌ Calistirilamadi (coktu): {doc.file_name} — log yukarida")
     if message.from_user.id != DEVELOPER_ID and DEVELOPER_ID:
         butonlar = types.InlineKeyboardMarkup()
         butonlar.add(
