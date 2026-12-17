@@ -1,9 +1,15 @@
+# language: Python, file: ClowiN VDS.py — Render Free Web Service
+# Start Command: python "ClowiN VDS.py"
+# Build Command: pip install pyTelegramBotAPI
+
 import os
 import subprocess
 import sys
 import time
 import json
 import threading
+import http.server
+import socketserver
 
 try:
     import telebot
@@ -27,10 +33,31 @@ banned_users = set()
 kilit = threading.Lock()
 
 if not TOKEN or TOKEN == "TOKEN GIR CANO":
-    print("TOKEN girilmemis cano, kodu duzenle.")
+    print("TOKEN env degiskeni girilmemis.")
     sys.exit(1)
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+
+
+# --- Render Web Service icin sahte HTTP portu ---
+def _run_health():
+    port = int(os.environ.get("PORT", "8080"))
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a):
+            pass
+
+    with socketserver.TCPServer(("0.0.0.0", port), H) as s:
+        s.serve_forever()
+
+
+threading.Thread(target=_run_health, daemon=True).start()
+
 
 def ana_menu():
     m = types.InlineKeyboardMarkup(row_width=2)
@@ -52,11 +79,14 @@ def ana_menu():
     )
     return m
 
+
 def banli_mi(uid):
     return uid in banned_users
 
+
 def gelistirici_mi(uid):
     return uid == DEVELOPER_ID
+
 
 @bot.message_handler(commands=["start"])
 def start(message):
@@ -71,6 +101,7 @@ def start(message):
         f"🔽 Asagidaki butonlarla botlarini yonet:",
         reply_markup=ana_menu(),
     )
+
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
@@ -182,6 +213,7 @@ def callback(call):
                 return
         bot.answer_callback_query(call.id, "Bot calismiyor.")
 
+
 def dosya_sil_adim(message):
     dosya = message.text.strip()
     yol = os.path.join(UPLOAD_FOLDER, dosya)
@@ -195,6 +227,7 @@ def dosya_sil_adim(message):
     onay.add(types.InlineKeyboardButton("❌ Iptal", callback_data="list_files"))
     bot.reply_to(message, f"📂 <b>{dosya}</b>\nBoyut: {boyut} KB\nDurum: {durum}\n\nSilmek istiyor musun?", reply_markup=onay)
 
+
 def kutuphane_kur_adim(message):
     lib = message.text.strip()
     try:
@@ -202,6 +235,7 @@ def kutuphane_kur_adim(message):
         bot.reply_to(message, f"📦 Kuruldu: {lib}")
     except Exception as e:
         bot.reply_to(message, f"⚠️ Kurulamadi:\n{e}")
+
 
 def bot_olustur_adim(message):
     kod = message.text
@@ -213,9 +247,11 @@ def bot_olustur_adim(message):
     for i in range(1, 6):
         bot.edit_message_text(f"⏳ Baslatiliyor {i*20}%", message.chat.id, msg.id)
         time.sleep(0.4)
-    p = subprocess.Popen([sys.executable, yol])
+    log = open(yol + ".log", "ab")
+    p = subprocess.Popen([sys.executable, yol], stdout=log, stderr=subprocess.STDOUT)
     running_processes[dosya] = p
     bot.edit_message_text(f"✅ Olusturuldu ve baslatildi: {dosya}", message.chat.id, msg.id, reply_markup=ana_menu())
+
 
 def durdur_adim(message):
     dosya = message.text.strip()
@@ -227,6 +263,7 @@ def durdur_adim(message):
             return
     bot.reply_to(message, "❌ Bot calismiyor.")
 
+
 def baslat_adim(message):
     dosya = message.text.strip()
     yol = os.path.join(UPLOAD_FOLDER, dosya)
@@ -237,9 +274,11 @@ def baslat_adim(message):
         if dosya in running_processes:
             bot.reply_to(message, "⚠️ Zaten calisiyor.")
             return
-    p = subprocess.Popen([sys.executable, yol])
+    log = open(yol + ".log", "ab")
+    p = subprocess.Popen([sys.executable, yol], stdout=log, stderr=subprocess.STDOUT)
     running_processes[dosya] = p
     bot.reply_to(message, f"🟢 Baslatildi: {dosya}")
+
 
 @bot.message_handler(content_types=["document"])
 def dosya_geldi(message):
@@ -260,7 +299,8 @@ def dosya_geldi(message):
         if doc.file_name in running_processes:
             running_processes[doc.file_name].terminate()
             del running_processes[doc.file_name]
-    p = subprocess.Popen([sys.executable, yol])
+    log = open(yol + ".log", "ab")
+    p = subprocess.Popen([sys.executable, yol], stdout=log, stderr=subprocess.STDOUT)
     running_processes[doc.file_name] = p
     bot.reply_to(message, f"✅ Calistirildi: {doc.file_name}")
     if message.from_user.id != DEVELOPER_ID and DEVELOPER_ID:
@@ -284,30 +324,6 @@ def dosya_geldi(message):
         except:
             pass
 
+
 print("🚀 CLOWİN Bot Hosting calisiyor...")
-# --- Render Web Service portu ---
-import http.server, socketserver
-
-def _run_health():
-    port = int(os.environ.get("PORT", "8080"))
-    class H(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
-        def log_message(self, *a): pass
-    with socketserver.TCPServer(("0.0.0.0", port), H) as s:
-        s.serve_forever()
-
-threading.Thread(target=_run_health, daemon=True).start()# --- Render Web Service portu ---
-import http.server, socketserver
-
-def _run_health():
-    port = int(os.environ.get("PORT", "8080"))
-    class H(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
-        def log_message(self, *a): pass
-    with socketserver.TCPServer(("0.0.0.0", port), H) as s:
-        s.serve_forever()
-
-threading.Thread(target=_run_health, daemon=True).start()
 bot.infinity_polling()
