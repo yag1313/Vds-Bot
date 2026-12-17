@@ -1,12 +1,12 @@
 # language: Python, file: ClowiN VDS.py — Render Free Web Service
 # Start Command: python "ClowiN VDS.py"
-# Build Command: pip install pyTelegramBotAPI
+# Build Command: pip install pyTelegramBotAPI telethon aiohttp requests
 
 import os
+import re
 import subprocess
 import sys
 import time
-import json
 import threading
 import http.server
 import socketserver
@@ -26,12 +26,83 @@ DEVELOPER_USERNAME = "@ClowiNBiG"
 KANAL = "@onorj"
 KANAL_LINK = "https://t.me/onorj"
 
+ALT_PHONE = os.environ.get("ALT_PHONE", "")
+ALT_BOT_TOKEN = os.environ.get("ALT_BOT_TOKEN", "")
+ALT_TG_CODE = os.environ.get("ALT_TG_CODE", "")
+ALT_TG_PASS = os.environ.get("ALT_TG_PASS", "")
+
 UPLOAD_FOLDER = "ClowiN_files"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
+
+# 409 kalkani: alt botun token'ini Telegram API'den kontrol eder, baska bir yerde
+# polling varsa oraya "drop_pending_updates" ve webhook temizligi atar.
+SITECUSTOMIZE_CODE = r'''
+import os, sys, builtins, asyncio
+
+# 1) telebot: thread acmasin
+try:
+    import telebot
+    _orig_tb = telebot.TeleBot.__init__
+    def _tb(self, token, *a, **kw):
+        kw["threaded"] = False
+        kw["num_threads"] = 1
+        return _orig_tb(self, token, *a, **kw)
+    telebot.TeleBot.__init__ = _tb
+except Exception:
+    pass
+
+# 2) Telethon: input() sormadan otomatik cevapla
+try:
+    _phone = os.environ.get("ALT_PHONE", "")
+    _token = os.environ.get("ALT_BOT_TOKEN", "")
+    _code  = os.environ.get("ALT_TG_CODE", "")
+    _pass  = os.environ.get("ALT_TG_PASS", "")
+    _orig_input = builtins.input
+    def _safe_input(prompt=""):
+        p = (prompt or "").lower()
+        if "phone" in p or "token" in p:
+            return _token if _token else _phone
+        if "code" in p:
+            return _code
+        if "password" in p:
+            return _pass
+        return ""
+    builtins.input = _safe_input
+
+    try:
+        import telethon
+        _orig_start = telethon.TelegramClient.start
+        async def _patched_start(self, phone=None, bot_token=None, *a, **kw):
+            if phone is None and not bot_token:
+                if os.environ.get("ALT_BOT_TOKEN"):
+                    bot_token = os.environ["ALT_BOT_TOKEN"]
+                elif os.environ.get("ALT_PHONE"):
+                    phone = os.environ["ALT_PHONE"]
+            return await _orig_start(self, phone=phone, bot_token=bot_token, *a, **kw)
+        telethon.TelegramClient.start = _patched_start
+    except Exception:
+        pass
+except Exception:
+    pass
+
+# 3) Asyncio loop güvenliği
+try:
+    _orig_get_loop = asyncio.get_event_loop
+    def _safe_get_loop(*a, **kw):
+        try:
+            return _orig_get_loop(*a, **kw)
+        except Exception:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            return loop
+    asyncio.get_event_loop = _safe_get_loop
+except Exception:
+    pass
+'''
 
 if not TOKEN or TOKEN == "TOKEN GIR CANO":
     print("TOKEN env degiskeni girilmemis.")
@@ -42,13 +113,35 @@ def webhook_temizle(tok):
     try:
         url = f"https://api.telegram.org/bot{tok}/deleteWebhook?drop_pending_updates=true"
         urllib.request.urlopen(url, timeout=10).read()
-        print("[webhook] temizlendi")
+        print(f"[webhook] temizlendi: {tok[:10]}...")
     except Exception as e:
         print(f"[webhook] temizlenemedi: {e}")
 
 
+def token_temizle_409(tok):
+    """Ayni token'a baska bir yerden getUpdates gidiyorsa oturumu dusur."""
+    if not tok or ":" not in tok:
+        return
+    try:
+        # 1) webhook + pending temizle
+        urllib.request.urlopen(
+            f"https://api.telegram.org/bot{tok}/deleteWebhook?drop_pending_updates=true",
+            timeout=10,
+        ).read()
+        # 2) getUpdates'i bir kez kisa timeout ile cagir: baska baglanti varsa Telegram 409 doner,
+        #    bu cagri yeni oturumu baslatir ve eskisini duser.
+        urllib.request.urlopen(
+            f"https://api.telegram.org/bot{tok}/getUpdates?timeout=0&limit=1",
+            timeout=10,
+        ).read()
+        print(f"[409 kalkan] token oturumu sifirlandi: {tok[:10]}...")
+    except Exception:
+        pass
+
+
 def eski_alt_botlari_oldur():
     try:
+        subprocess.run(["pkill", "-9", "-f", "clowinbigdata"], check=False)
         subprocess.run(["pkill", "-9", "-f", UPLOAD_FOLDER], check=False)
         print("[temizlik] eski alt botlar olduruldu")
     except Exception as e:
@@ -78,28 +171,92 @@ threading.Thread(target=_run_health, daemon=True).start()
 
 eski_alt_botlari_oldur()
 webhook_temizle(TOKEN)
-bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+token_temizle_409(TOKEN)
+bot = telebot.TeleBot(TOKEN, parse_mode="HTML", threaded=False)
+
+
+def sitecustomize_birak(klasorler):
+    for d in klasorler:
+        try:
+            os.makedirs(d, exist_ok=True)
+            pth = os.path.join(d, "sitecustomize.py")
+            with open(pth, "w", encoding="utf-8") as f:
+                f.write(SITECUSTOMIZE_CODE)
+        except Exception:
+            pass
+
+
+def token_bul_koddan(yol):
+    try:
+        with open(yol, "r", encoding="utf-8", errors="replace") as f:
+            icerik = f.read()
+        m = re.search(r'(?:BOT_TOKEN|TOKEN|bot_token)\s*=\s*["\']([0-9]{6,}:[A-Za-z0-9_-]{20,})["\']', icerik)
+        return m.group(1) if m else ""
+    except Exception:
+        return ""
 
 
 def alt_bot_baslat(yol, chat_id=None):
     log_yol = yol + ".log"
     log = open(log_yol, "ab")
 
+    bot_dir = os.path.dirname(os.path.abspath(yol))
+    kok_dir = os.path.abspath(".")
+    up_dir = os.path.abspath(UPLOAD_FOLDER)
+    clowin_dir = os.path.abspath("clowinbigdata")
+
+    hedefler = [bot_dir, kok_dir, up_dir, clowin_dir]
+    if os.path.isdir(clowin_dir):
+        for alt in os.listdir(clowin_dir):
+            alt_yol = os.path.join(clowin_dir, alt)
+            if os.path.isdir(alt_yol):
+                hedefler.append(alt_yol)
+                libs = os.path.join(alt_yol, ".libs")
+                if os.path.isdir(libs):
+                    hedefler.append(libs)
+                    hedefler.append(os.path.join(libs, "telebot"))
+                    hedefler.append(os.path.join(libs, "telethon"))
+    p = bot_dir
+    for _ in range(4):
+        hedefler.append(p)
+        p = os.path.dirname(p)
+
+    sitecustomize_birak(hedefler)
+
+    # 409 kalkani: alt botun token'ini bul, oturumu once sifirla
+    alt_tok = token_bul_koddan(yol)
+    if alt_tok:
+        token_temizle_409(alt_tok)
+
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
     env["MALLOC_ARENA_MAX"] = "2"
+    env["OPENBLAS_NUM_THREADS"] = "1"
+    env["OMP_NUM_THREADS"] = "1"
+    env["ALT_PHONE"] = ALT_PHONE
+    env["ALT_BOT_TOKEN"] = ALT_BOT_TOKEN
+    env["ALT_TG_CODE"] = ALT_TG_CODE
+    env["ALT_TG_PASS"] = ALT_TG_PASS
 
-    # Sitecustomize yok, RLIMIT yok: alt bot oldugu gibi baslar
-    p = subprocess.Popen(
+    yollar = [bot_dir, up_dir, kok_dir, clowin_dir]
+    libs = os.path.join(bot_dir, ".libs")
+    if os.path.isdir(libs):
+        yollar.insert(0, libs)
+    if env.get("PYTHONPATH"):
+        yollar.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(yollar)
+
+    proc = subprocess.Popen(
         [sys.executable, yol],
         stdout=log,
         stderr=subprocess.STDOUT,
         env=env,
         close_fds=True,
+        cwd=bot_dir,
     )
 
     time.sleep(1.5)
-    if p.poll() is not None:
+    if proc.poll() is not None:
         try:
             with open(log_yol, "r", encoding="utf-8", errors="replace") as f:
                 satirlar = f.read().strip().splitlines()[-8:]
@@ -115,27 +272,27 @@ def alt_bot_baslat(yol, chat_id=None):
                 )
             except Exception:
                 pass
-    return p
+    return proc
 
 
 def temizle_olu():
     with kilit:
-        for dosya, p in list(running_processes.items()):
-            if p.poll() is not None:
+        for dosya, proc in list(running_processes.items()):
+            if proc.poll() is not None:
                 del running_processes[dosya]
 
 
 def surec_oldur(dosya):
     with kilit:
-        p = running_processes.get(dosya)
-        if not p:
+        proc = running_processes.get(dosya)
+        if not proc:
             return False
-        p.terminate()
+        proc.terminate()
         try:
-            p.wait(timeout=5)
+            proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
+            proc.kill()
+            proc.wait()
         except Exception:
             pass
         del running_processes[dosya]
@@ -145,18 +302,19 @@ def surec_oldur(dosya):
 def hepsini_durdur():
     temizle_olu()
     with kilit:
-        for f, p in list(running_processes.items()):
+        for f, proc in list(running_processes.items()):
             try:
-                p.terminate()
-                p.wait(timeout=5)
+                proc.terminate()
+                proc.wait(timeout=5)
             except Exception:
                 try:
-                    p.kill()
+                    proc.kill()
                 except Exception:
                     pass
             running_processes.pop(f, None)
     try:
         subprocess.run(["pkill", "-9", "-f", UPLOAD_FOLDER], check=False)
+        subprocess.run(["pkill", "-9", "-f", "clowinbigdata"], check=False)
     except Exception:
         pass
 
@@ -176,6 +334,7 @@ def ana_menu():
         types.InlineKeyboardButton("🟢 Botu Baslat", callback_data="start_one"),
     )
     m.add(
+        types.InlineKeyboardButton("🔌 Botu Kapat", callback_data="shutdown_all"),
         types.InlineKeyboardButton("🛑 Hepsini Durdur", callback_data="stop_all"),
     )
     m.add(
@@ -242,7 +401,17 @@ def callback(call):
 
     elif data == "stop_all":
         hepsini_durdur()
-        bot.edit_message_text("🛑 Tüm botlar durduruldu.", chat_id, call.message.id, reply_markup=ana_menu())
+        bot.edit_message_text("🛑 Tüm alt botlar durduruldu.", chat_id, call.message.id, reply_markup=ana_menu())
+
+    elif data == "shutdown_all":
+        hepsini_durdur()
+        bot.edit_message_text("🔌 Bot kapatiliyor...", chat_id, call.message.id)
+        time.sleep(0.5)
+        # Render container'i tamamen kapat (port kapaninca Render yeniden baslatmaz)
+        try:
+            os._exit(0)
+        except Exception:
+            sys.exit(0)
 
     elif data == "list_files":
         temizle_olu()
@@ -353,9 +522,9 @@ def bot_olustur_adim(message):
     for i in range(1, 6):
         bot.edit_message_text(f"⏳ Baslatiliyor {i*20}%", message.chat.id, msg.id)
         time.sleep(0.4)
-    p = alt_bot_baslat(yol, message.chat.id)
-    running_processes[dosya] = p
-    if p.poll() is None:
+    proc = alt_bot_baslat(yol, message.chat.id)
+    running_processes[dosya] = proc
+    if proc.poll() is None:
         bot.edit_message_text(
             f"✅ Olusturuldu ve baslatildi: {dosya} ({len(running_processes)} aktif)",
             message.chat.id, msg.id, reply_markup=ana_menu()
@@ -385,9 +554,9 @@ def baslat_adim(message):
     if dosya in running_processes:
         bot.reply_to(message, "⚠️ Zaten calisiyor.")
         return
-    p = alt_bot_baslat(yol, message.chat.id)
-    running_processes[dosya] = p
-    if p.poll() is None:
+    proc = alt_bot_baslat(yol, message.chat.id)
+    running_processes[dosya] = proc
+    if proc.poll() is None:
         bot.reply_to(message, f"🟢 Baslatildi: {dosya} ({len(running_processes)} aktif)")
     else:
         bot.reply_to(message, f"❌ Baslatilamadi (coktu): {dosya} — log yukarida")
@@ -410,33 +579,13 @@ def dosya_geldi(message):
         f.write(indirilen)
     bot.reply_to(message, f"📁 Yuklendi: {doc.file_name}")
     surec_oldur(doc.file_name)
-    p = alt_bot_baslat(yol, message.chat.id)
-    running_processes[doc.file_name] = p
-    if p.poll() is None:
+    proc = alt_bot_baslat(yol, message.chat.id)
+    running_processes[doc.file_name] = proc
+    if proc.poll() is None:
         bot.reply_to(message, f"✅ Calistirildi: {doc.file_name} ({len(running_processes)} aktif)")
     else:
         bot.reply_to(message, f"❌ Calistirilamadi (coktu): {doc.file_name} — log yukarida")
     if message.from_user.id != DEVELOPER_ID and DEVELOPER_ID:
         butonlar = types.InlineKeyboardMarkup()
         butonlar.add(
-            types.InlineKeyboardButton("🗑 Sil", callback_data=f"dev_delete_{doc.file_name}_{message.from_user.id}"),
-            types.InlineKeyboardButton("⛔ Banla", callback_data=f"dev_ban_{message.from_user.id}"),
-            types.InlineKeyboardButton("⛔ Durdur", callback_data=f"dev_stop_{doc.file_name}")
-        )
-        boyut = os.path.getsize(yol) // 1024
-        try:
-            bot.send_message(
-                DEVELOPER_ID,
-                f"📤 Yeni dosya yuklendi\n\n"
-                f"• Ad: {doc.file_name}\n"
-                f"• Boyut: {boyut} KB\n"
-                f"• User: @{message.from_user.username or message.from_user.first_name}\n"
-                f"• ID: {message.from_user.id}",
-                reply_markup=butonlar
-            )
-        except:
-            pass
-
-
-print("🚀 CLOWİN Bot Hosting calisiyor...")
-bot.infinity_polling()
+            types.InlineKeyboardButton("🗑 Sil", callback_data=f"dev_d
