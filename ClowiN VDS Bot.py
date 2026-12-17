@@ -13,8 +13,8 @@ except ImportError:
     import telebot
     from telebot import types
 
-TOKEN = "9043329609:AAESeT-p3KJWKkd7pKMF2scmyCT1LygBMfg"
-DEVELOPER_ID = 8564682967
+TOKEN = os.environ.get("TOKEN", "")
+DEVELOPER_ID = int(os.environ.get("DEVELOPER_ID", "8564682967"))
 DEVELOPER_USERNAME = "@ClowiNBiG"
 KANAL = "@onorj"
 KANAL_LINK = "https://t.me/onorj"
