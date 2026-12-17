@@ -62,7 +62,6 @@ def webhook_temizle(tok):
 
 
 def eski_alt_botlari_oldur():
-    # Onceki calistirmadan kalan alt botlari kes (ayni klasor yolunu iceren python surecleri)
     try:
         subprocess.run(["pkill", "-9", "-f", UPLOAD_FOLDER], check=False)
         print("[temizlik] eski alt bot surecleri olduruldu")
@@ -90,6 +89,12 @@ def _run_health():
 
 
 threading.Thread(target=_run_health, daemon=True).start()
+
+
+# --- Açılış temizliği ve bot tanımı EN ÜSTTE olmalı ---
+eski_alt_botlari_oldur()
+webhook_temizle(TOKEN)
+bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 
 
 def sitecustomize_birak(klasorler):
@@ -204,7 +209,6 @@ def hepsini_durdur():
                 except Exception:
                     pass
             running_processes.pop(f, None)
-    # Artakalan olabilir diye klasor bazli pkill
     try:
         subprocess.run(["pkill", "-9", "-f", UPLOAD_FOLDER], check=False)
     except Exception:
@@ -487,11 +491,6 @@ def dosya_geldi(message):
         except:
             pass
 
-
-# --- Açılış sırası ---
-eski_alt_botlari_oldur()
-webhook_temizle(TOKEN)
-bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 
 print("🚀 CLOWİN Bot Hosting calisiyor...")
 bot.infinity_polling()
