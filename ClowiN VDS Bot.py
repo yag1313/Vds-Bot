@@ -33,7 +33,6 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
-POLL_LOCK = threading.Lock()
 
 SITECUSTOMIZE_CODE = (
     "try:\n"
@@ -62,13 +61,15 @@ def webhook_temizle(tok):
         print(f"[webhook] temizlenemedi: {e}")
 
 
-def kalan_instance_var_mi():
-    # Render ayni anda iki container acmissa /tmp altinda kilit dosyasi kontrolu
-    # (aynı container içinde çift başlatmayı engeller)
-    pass
+def eski_alt_botlari_oldur():
+    # Onceki calistirmadan kalan alt botlari kes (ayni klasor yolunu iceren python surecleri)
+    try:
+        subprocess.run(["pkill", "-9", "-f", UPLOAD_FOLDER], check=False)
+        print("[temizlik] eski alt bot surecleri olduruldu")
+    except Exception as e:
+        print(f"[temizlik] hata: {e}")
 
 
-# --- Render Web Service icin sahte HTTP portu ---
 def _run_health():
     port = int(os.environ.get("PORT", "8080"))
 
@@ -190,6 +191,26 @@ def surec_oldur(dosya):
         return True
 
 
+def hepsini_durdur():
+    temizle_olu()
+    with kilit:
+        for f, p in list(running_processes.items()):
+            try:
+                p.terminate()
+                p.wait(timeout=5)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+            running_processes.pop(f, None)
+    # Artakalan olabilir diye klasor bazli pkill
+    try:
+        subprocess.run(["pkill", "-9", "-f", UPLOAD_FOLDER], check=False)
+    except Exception:
+        pass
+
+
 def ana_menu():
     m = types.InlineKeyboardMarkup(row_width=2)
     m.add(
@@ -203,6 +224,9 @@ def ana_menu():
     m.add(
         types.InlineKeyboardButton("⛔ Botu Durdur", callback_data="stop_one"),
         types.InlineKeyboardButton("🟢 Botu Baslat", callback_data="start_one"),
+    )
+    m.add(
+        types.InlineKeyboardButton("🛑 Hepsini Durdur", callback_data="stop_all"),
     )
     m.add(
         types.InlineKeyboardButton("📂 Dosyalarim", callback_data="list_files"),
@@ -265,6 +289,10 @@ def callback(call):
     elif data == "start_one":
         msg = bot.edit_message_text("🟢 Baslatmak istedigin bot adini yaz:", chat_id, call.message.id)
         bot.register_next_step_handler(msg, baslat_adim)
+
+    elif data == "stop_all":
+        hepsini_durdur()
+        bot.edit_message_text("🛑 Tüm botlar durduruldu.", chat_id, call.message.id, reply_markup=ana_menu())
 
     elif data == "list_files":
         temizle_olu()
@@ -460,6 +488,8 @@ def dosya_geldi(message):
             pass
 
 
+# --- Açılış sırası ---
+eski_alt_botlari_oldur()
 webhook_temizle(TOKEN)
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 
