@@ -81,6 +81,7 @@ SITE_CODE = (
 
 def write_site(folder):
     try:
+        os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "sitecustomize.py"), "w", encoding="utf-8") as f:
             f.write(SITE_CODE)
     except Exception:
@@ -120,7 +121,14 @@ def find_token(path):
     return ""
 
 def start_bot(path, chat_id=None):
-    base = os.path.dirname(os.path.abspath(path))
+    # Gelen yol göreceli olabilir (ClowiN_files/x.py veya x.py); mutlak yola çevir
+    if not os.path.isabs(path):
+        if os.path.exists(path):
+            path = os.path.abspath(path)
+        else:
+            cand = os.path.join(os.path.abspath("."), FOLDER, os.path.basename(path))
+            path = os.path.abspath(cand)
+    base = os.path.dirname(path)
     for d in [base, os.path.abspath("."), os.path.abspath(FOLDER)]:
         write_site(d)
     alt_tok = find_token(path)
@@ -133,7 +141,7 @@ def start_bot(path, chat_id=None):
     env["ALT_BOT_TOKEN"] = ALT_TOKEN
     env["PYTHONPATH"] = base + os.pathsep + os.path.abspath(".") + os.pathsep + env.get("PYTHONPATH", "")
     log = open(path + ".log", "ab")
-    p = subprocess.Popen([sys.executable, path], stdout=log, stderr=subprocess.STDOUT, env=env, cwd=base, close_fds=True)
+    p = subprocess.Popen([sys.executable, path], stdout=log, stderr=subprocess.STDOUT, env=env, cwd=os.path.abspath("."), close_fds=True)
     time.sleep(1.3)
     if p.poll() is not None and chat_id:
         try:
@@ -258,7 +266,7 @@ def on_doc(m):
         bot.reply_to(m, "❌ Sadece .py")
         return
     info = bot.get_file(doc.file_id)
-    p = os.path.join(FOLDER, doc.file_name)
+    p = os.path.abspath(os.path.join(FOLDER, doc.file_name))
     with open(p, "wb") as fp:
         fp.write(bot.download_file(info.file_path))
     kill_proc(doc.file_name)
