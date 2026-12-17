@@ -266,4 +266,4 @@ def on_doc(m):
     bot.reply_to(m, "✅ Çalıştırıldı: " + doc.file_name)
 
 print("🚀 CLOWİN Bot Hosting çalışıyor...")
-bot.infinity_polling(threaded=False, none_stop=True)
+bot.infinity_polling()
