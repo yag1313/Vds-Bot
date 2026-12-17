@@ -38,7 +38,7 @@ running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
 
-SITECUSTOMIZE_CODE = r'''
+SITECUSTOMIZE_CODE = """
 import os, sys, builtins, asyncio
 
 try:
@@ -55,9 +55,8 @@ except Exception:
 try:
     _phone = os.environ.get("ALT_PHONE", "")
     _token = os.environ.get("ALT_BOT_TOKEN", "")
-    _code  = os.environ.get("ALT_TG_CODE", "")
-    _pass  = os.environ.get("ALT_TG_PASS", "")
-    _orig_input = builtins.input
+    _code = os.environ.get("ALT_TG_CODE", "")
+    _pass = os.environ.get("ALT_TG_PASS", "")
     def _safe_input(prompt=""):
         p = (prompt or "").lower()
         if "phone" in p or "token" in p:
@@ -97,7 +96,7 @@ try:
     asyncio.get_event_loop = _safe_get_loop
 except Exception:
     pass
-'''
+"""
 
 if not TOKEN or TOKEN == "TOKEN GIR CANO":
     print("TOKEN env degiskeni girilmemis.")
@@ -106,11 +105,11 @@ if not TOKEN or TOKEN == "TOKEN GIR CANO":
 
 def webhook_temizle(tok):
     try:
-        url = f"https://api.telegram.org/bot{tok}/deleteWebhook?drop_pending_updates=true"
+        url = "https://api.telegram.org/bot" + tok + "/deleteWebhook?drop_pending_updates=true"
         urllib.request.urlopen(url, timeout=10).read()
-        print(f"[webhook] temizlendi: {tok[:10]}...")
+        print("[webhook] temizlendi: " + tok[:10] + "...")
     except Exception as e:
-        print(f"[webhook] temizlenemedi: {e}")
+        print("[webhook] temizlenemedi: " + str(e))
 
 
 def token_temizle_409(tok):
@@ -118,14 +117,14 @@ def token_temizle_409(tok):
         return
     try:
         urllib.request.urlopen(
-            f"https://api.telegram.org/bot{tok}/deleteWebhook?drop_pending_updates=true",
+            "https://api.telegram.org/bot" + tok + "/deleteWebhook?drop_pending_updates=true",
             timeout=10,
         ).read()
         urllib.request.urlopen(
-            f"https://api.telegram.org/bot{tok}/getUpdates?timeout=0&limit=1",
+            "https://api.telegram.org/bot" + tok + "/getUpdates?timeout=0&limit=1",
             timeout=10,
         ).read()
-        print(f"[409 kalkan] token oturumu sifirlandi: {tok[:10]}...")
+        print("[409 kalkan] token oturumu sifirlandi: " + tok[:10] + "...")
     except Exception:
         pass
 
@@ -136,7 +135,7 @@ def eski_alt_botlari_oldur():
         subprocess.run(["pkill", "-9", "-f", UPLOAD_FOLDER], check=False)
         print("[temizlik] eski alt botlar olduruldu")
     except Exception as e:
-        print(f"[temizlik] hata: {e}")
+        print("[temizlik] hata: " + str(e))
 
 
 def _run_health():
@@ -181,7 +180,7 @@ def token_bul_koddan(yol):
     try:
         with open(yol, "r", encoding="utf-8", errors="replace") as f:
             icerik = f.read()
-        m = re.search(r'(?:BOT_TOKEN|TOKEN|bot_token)\s*=\s*["\']([0-9]{6,}:[A-Za-z0-9_-]{20,})["\']', icerik)
+        m = re.search(r"(?:BOT_TOKEN|TOKEN|bot_token)\\s*=\\s*[\\"']([0-9]{6,}:[A-Za-z0-9_-]{20,})[\\"']", icerik)
         return m.group(1) if m else ""
     except Exception:
         return ""
@@ -250,15 +249,15 @@ def alt_bot_baslat(yol, chat_id=None):
         try:
             with open(log_yol, "r", encoding="utf-8", errors="replace") as f:
                 satirlar = f.read().strip().splitlines()[-8:]
-            cikti = "\n".join(satirlar) or "(bos log)"
+            cikti = "\\n".join(satirlar) or "(bos log)"
         except Exception as e:
-            cikti = f"(log okunamadi: {e})"
-        print(f"[alt bot coktu] {os.path.basename(yol)}\n{cikti}")
+            cikti = "(log okunamadi: " + str(e) + ")"
+        print("[alt bot coktu] " + os.path.basename(yol) + "\\n" + cikti)
         if chat_id:
             try:
                 bot.send_message(
                     chat_id,
-                    f"⚠️ <b>{os.path.basename(yol)}</b> baslar baslamaz coktu:\n<pre>{cikti[:3500]}</pre>",
+                    "⚠️ <b>" + os.path.basename(yol) + "</b> baslar baslamaz coktu:\\n<pre>" + cikti[:3500] + "</pre>",
                 )
             except Exception:
                 pass
@@ -349,10 +348,10 @@ def start(message):
         return
     bot.send_message(
         message.chat.id,
-        f"👋 Selam <b>{message.from_user.first_name}</b>, CLOWİN Bot Hosting'e hos geldin.\n\n"
-        f"⚜️ Dev : {DEVELOPER_USERNAME}\n"
-        f"⚜️ Kanal : {KANAL}\n\n"
-        f"🔽 Asagidaki butonlarla botlarini yonet:",
+        "👋 Selam <b>" + message.from_user.first_name + "</b>, CLOWİN Bot Hosting'e hos geldin.\\n\\n"
+        "⚜️ Dev : " + DEVELOPER_USERNAME + "\\n"
+        "⚜️ Kanal : " + KANAL + "\\n\\n"
+        "🔽 Asagidaki butonlarla botlarini yonet:",
         reply_markup=ana_menu(),
     )
 
@@ -397,10 +396,7 @@ def callback(call):
         hepsini_durdur()
         bot.edit_message_text("🔌 Bot kapatiliyor...", chat_id, call.message.id)
         time.sleep(0.5)
-        try:
-            os._exit(0)
-        except Exception:
-            sys.exit(0)
+        os._exit(0)
 
     elif data == "list_files":
         temizle_olu()
@@ -408,19 +404,19 @@ def callback(call):
         if not dosyalar:
             bot.edit_message_text("📂 Hic dosya yok cano.", chat_id, call.message.id, reply_markup=ana_menu())
             return
-        msg = "📋 Dosyalarin:\n\n"
+        msg = "📋 Dosyalarin:\\n\\n"
         for f in dosyalar:
             durum = "🟢 Calisiyor" if f in running_processes else "🔴 Durdu"
             boyut = os.path.getsize(os.path.join(UPLOAD_FOLDER, f)) // 1024
-            msg += f"• <b>{f}</b> ({boyut} KB) — {durum}\n"
-        msg += f"\n🤖 Aktif bot: {len(running_processes)}"
+            msg += "• <b>" + f + "</b> (" + str(boyut) + " KB) — " + durum + "\\n"
+        msg += "\\n🤖 Aktif bot: " + str(len(running_processes))
         bot.edit_message_text(msg, chat_id, call.message.id, reply_markup=ana_menu())
 
     elif data == "dev":
         bot.edit_message_text(
-            f"👨‍💻 Developer : {DEVELOPER_USERNAME}\n"
-            f"⚜️ Kanal : {KANAL}\n"
-            f"🔗 {KANAL_LINK}",
+            "👨‍💻 Developer : " + DEVELOPER_USERNAME + "\\n"
+            "⚜️ Kanal : " + KANAL + "\\n"
+            "🔗 " + KANAL_LINK,
             chat_id, call.message.id, reply_markup=ana_menu()
         )
 
@@ -430,7 +426,7 @@ def callback(call):
         surec_oldur(dosya)
         if os.path.exists(yol):
             os.remove(yol)
-            bot.edit_message_text(f"🗑 Silindi: {dosya}", chat_id, call.message.id, reply_markup=ana_menu())
+            bot.edit_message_text("🗑 Silindi: " + dosya, chat_id, call.message.id, reply_markup=ana_menu())
         else:
             bot.edit_message_text("❌ Dosya yok.", chat_id, call.message.id, reply_markup=ana_menu())
 
@@ -445,9 +441,9 @@ def callback(call):
         surec_oldur(dosya)
         if os.path.exists(yol):
             os.remove(yol)
-            bot.edit_message_text(f"🗑 Silindi: {dosya}", chat_id, call.message.id)
+            bot.edit_message_text("🗑 Silindi: " + dosya, chat_id, call.message.id)
             try:
-                bot.send_message(hedef_uid, f"❌ Dosyan silindi: {dosya}")
+                bot.send_message(hedef_uid, "❌ Dosyan silindi: " + dosya)
             except Exception:
                 pass
 
@@ -457,7 +453,7 @@ def callback(call):
             return
         hedef_uid = int(data.split("_")[2])
         banned_users.add(hedef_uid)
-        bot.edit_message_text(f"⛔ Banlandi: {hedef_uid}", chat_id, call.message.id)
+        bot.edit_message_text("⛔ Banlandi: " + str(hedef_uid), chat_id, call.message.id)
         try:
             bot.send_message(hedef_uid, "❌ Developer tarafindan banlandin.")
         except Exception:
@@ -469,7 +465,7 @@ def callback(call):
             return
         dosya = data.split("_")[2]
         if surec_oldur(dosya):
-            bot.edit_message_text(f"⛔ Durduruldu: {dosya}", chat_id, call.message.id)
+            bot.edit_message_text("⛔ Durduruldu: " + dosya, chat_id, call.message.id)
         else:
             bot.answer_callback_query(call.id, "Bot calismiyor.")
 
@@ -483,18 +479,18 @@ def dosya_sil_adim(message):
     boyut = os.path.getsize(yol) // 1024
     durum = "🟢 Calisiyor" if dosya in running_processes else "🔴 Durdu"
     onay = types.InlineKeyboardMarkup()
-    onay.add(types.InlineKeyboardButton("✅ Onayla", callback_data=f"confirm_delete_{dosya}"))
+    onay.add(types.InlineKeyboardButton("✅ Onayla", callback_data="confirm_delete_" + dosya))
     onay.add(types.InlineKeyboardButton("❌ Iptal", callback_data="list_files"))
-    bot.reply_to(message, f"📂 <b>{dosya}</b>\nBoyut: {boyut} KB\nDurum: {durum}\n\nSilmek istiyor musun?", reply_markup=onay)
+    bot.reply_to(message, "📂 <b>" + dosya + "</b>\\nBoyut: " + str(boyut) + " KB\\nDurum: " + durum + "\\n\\nSilmek istiyor musun?", reply_markup=onay)
 
 
 def kutuphane_kur_adim(message):
     lib = message.text.strip()
     try:
         subprocess.check_call([sys.executable, "-m", "pip", "install", lib])
-        bot.reply_to(message, f"📦 Kuruldu: {lib}")
+        bot.reply_to(message, "📦 Kuruldu: " + lib)
     except Exception as e:
-        bot.reply_to(message, f"⚠️ Kurulamadi:\n{e}")
+        bot.reply_to(message, "⚠️ Kurulamadi:\\n" + str(e))
 
 
 def bot_olustur_adim(message):
@@ -503,24 +499,24 @@ def bot_olustur_adim(message):
     if len(kod) > 3800:
         bot.reply_to(message, "⚠️ Kod cok uzun (Telegram limiti). Dosya olarak gonder.")
         return
-    dosya = f"clowin_bot_{int(time.time())}.py"
+    dosya = "clowin_bot_" + str(int(time.time())) + ".py"
     yol = os.path.join(UPLOAD_FOLDER, dosya)
     with open(yol, "w", encoding="utf-8") as f:
         f.write(kod)
     msg = bot.reply_to(message, "⏳ Baslatiliyor...")
     for i in range(1, 6):
-        bot.edit_message_text(f"⏳ Baslatiliyor {i*20}%", message.chat.id, msg.id)
+        bot.edit_message_text("⏳ Baslatiliyor " + str(i * 20) + "%", message.chat.id, msg.id)
         time.sleep(0.4)
     proc = alt_bot_baslat(yol, message.chat.id)
     running_processes[dosya] = proc
     if proc.poll() is None:
         bot.edit_message_text(
-            f"✅ Olusturuldu ve baslatildi: {dosya} ({len(running_processes)} aktif)",
+            "✅ Olusturuldu ve baslatildi: " + dosya + " (" + str(len(running_processes)) + " aktif)",
             message.chat.id, msg.id, reply_markup=ana_menu()
         )
     else:
         bot.edit_message_text(
-            f"❌ Baslatilamadi (coktu): {dosya} — log yukarida",
+            "❌ Baslatilamadi (coktu): " + dosya + " — log yukarida",
             message.chat.id, msg.id, reply_markup=ana_menu()
         )
 
@@ -528,7 +524,7 @@ def bot_olustur_adim(message):
 def durdur_adim(message):
     dosya = message.text.strip()
     if surec_oldur(dosya):
-        bot.reply_to(message, f"⛔ Durduruldu: {dosya}")
+        bot.reply_to(message, "⛔ Durduruldu: " + dosya)
         return
     bot.reply_to(message, "❌ Bot calismiyor.")
 
@@ -546,9 +542,9 @@ def baslat_adim(message):
     proc = alt_bot_baslat(yol, message.chat.id)
     running_processes[dosya] = proc
     if proc.poll() is None:
-        bot.reply_to(message, f"🟢 Baslatildi: {dosya} ({len(running_processes)} aktif)")
+        bot.reply_to(message, "🟢 Baslatildi: " + dosya + " (" + str(len(running_processes)) + " aktif)")
     else:
-        bot.reply_to(message, f"❌ Baslatilamadi (coktu): {dosya} — log yukarida")
+        bot.reply_to(message, "❌ Baslatilamadi (coktu): " + dosya + " — log yukarida")
 
 
 @bot.message_handler(content_types=["document"])
@@ -566,31 +562,26 @@ def dosya_geldi(message):
     indirilen = bot.download_file(bilgi.file_path)
     with open(yol, "wb") as f:
         f.write(indirilen)
-    bot.reply_to(message, f"📁 Yuklendi: {doc.file_name}")
+    bot.reply_to(message, "📁 Yuklendi: " + doc.file_name)
     surec_oldur(doc.file_name)
     proc = alt_bot_baslat(yol, message.chat.id)
     running_processes[doc.file_name] = proc
     if proc.poll() is None:
-        bot.reply_to(message, f"✅ Calistirildi: {doc.file_name} ({len(running_processes)} aktif)")
+        bot.reply_to(message, "✅ Calistirildi: " + doc.file_name + " (" + str(len(running_processes)) + " aktif)")
     else:
-        bot.reply_to(message, f"❌ Calistirilamadi (coktu): {doc.file_name} — log yukarida")
+        bot.reply_to(message, "❌ Calistirilamadi (coktu): " + doc.file_name + " — log yukarida")
     if message.from_user.id != DEVELOPER_ID and DEVELOPER_ID:
         butonlar = types.InlineKeyboardMarkup()
         butonlar.add(
-            types.InlineKeyboardButton("🗑 Sil", callback_data=f"dev_delete_{doc.file_name}_{message.from_user.id}"),
-            types.InlineKeyboardButton("⛔ Banla", callback_data=f"dev_ban_{message.from_user.id}"),
-            types.InlineKeyboardButton("⛔ Durdur", callback_data=f"dev_stop_{doc.file_name}")
+            types.InlineKeyboardButton("🗑 Sil", callback_data="dev_delete_" + doc.file_name + "_" + str(message.from_user.id)),
+            types.InlineKeyboardButton("⛔ Banla", callback_data="dev_ban_" + str(message.from_user.id)),
+            types.InlineKeyboardButton("⛔ Durdur", callback_data="dev_stop_" + doc.file_name),
         )
         boyut = os.path.getsize(yol) // 1024
         try:
             bot.send_message(
                 DEVELOPER_ID,
-                f"📤 Yeni dosya yuklendi\n\n"
-                f"• Ad: {doc.file_name}\n"
-                f"• Boyut: {boyut} KB\n"
-                f"• User: @{message.from_user.username or message.from_user.first_name}\n"
-                f"• ID: {message.from_user.id}",
-                reply_markup=butonlar
-            )
-        except Exception:
- 
+                "📤 Yeni dosya yuklendi\\n\\n"
+                "• Ad: " + doc.file_name + "\\n"
+                "• Boyut: " + str(boyut) + " KB\\n"
+                "• User: @" + (mes
