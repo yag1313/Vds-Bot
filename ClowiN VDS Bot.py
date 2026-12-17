@@ -10,7 +10,6 @@ import json
 import threading
 import http.server
 import socketserver
-import resource
 import urllib.request
 
 try:
@@ -34,19 +33,6 @@ running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
 
-SITECUSTOMIZE_CODE = (
-    "try:\n"
-    "    import telebot\n"
-    "    _orig_init = telebot.TeleBot.__init__\n"
-    "    def _patched_init(self, token, *args, **kwargs):\n"
-    "        kwargs['threaded'] = False\n"
-    "        kwargs['num_threads'] = 1\n"
-    "        return _orig_init(self, token, *args, **kwargs)\n"
-    "    telebot.TeleBot.__init__ = _patched_init\n"
-    "except Exception:\n"
-    "    pass\n"
-)
-
 if not TOKEN or TOKEN == "TOKEN GIR CANO":
     print("TOKEN env degiskeni girilmemis.")
     sys.exit(1)
@@ -64,7 +50,7 @@ def webhook_temizle(tok):
 def eski_alt_botlari_oldur():
     try:
         subprocess.run(["pkill", "-9", "-f", UPLOAD_FOLDER], check=False)
-        print("[temizlik] eski alt bot surecleri olduruldu")
+        print("[temizlik] eski alt botlar olduruldu")
     except Exception as e:
         print(f"[temizlik] hata: {e}")
 
@@ -90,72 +76,33 @@ def _run_health():
 
 threading.Thread(target=_run_health, daemon=True).start()
 
-
-# --- Açılış temizliği ve bot tanımı EN ÜSTTE olmalı ---
 eski_alt_botlari_oldur()
 webhook_temizle(TOKEN)
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
-
-
-def sitecustomize_birak(klasorler):
-    for d in klasorler:
-        try:
-            os.makedirs(d, exist_ok=True)
-            pth = os.path.join(d, "sitecustomize.py")
-            if not os.path.exists(pth):
-                with open(pth, "w", encoding="utf-8") as f:
-                    f.write(SITECUSTOMIZE_CODE)
-        except Exception:
-            pass
 
 
 def alt_bot_baslat(yol, chat_id=None):
     log_yol = yol + ".log"
     log = open(log_yol, "ab")
 
-    bot_dir = os.path.dirname(os.path.abspath(yol))
-    kok_dir = os.path.abspath(".")
-    up_dir = os.path.abspath(UPLOAD_FOLDER)
-
-    sitecustomize_birak([bot_dir, kok_dir, up_dir])
-
     env = os.environ.copy()
-    env["MALLOC_ARENA_MAX"] = "2"
-    env["OPENBLAS_NUM_THREADS"] = "1"
-    env["OMP_NUM_THREADS"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
-    env["PYTHONMALLOC"] = "malloc"
+    env["MALLOC_ARENA_MAX"] = "2"
 
-    yollar = [bot_dir, up_dir, kok_dir]
-    if env.get("PYTHONPATH"):
-        yollar.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(yollar)
-
-    def _limit():
-        try:
-            soft, hard = resource.getrlimit(resource.RLIMIT_NPROC)
-            limit = 1024
-            if hard != resource.RLIM_INFINITY:
-                limit = min(limit, hard)
-            resource.setrlimit(resource.RLIMIT_NPROC, (limit, hard))
-        except Exception:
-            pass
-
+    # Sitecustomize yok, RLIMIT yok: alt bot oldugu gibi baslar
     p = subprocess.Popen(
         [sys.executable, yol],
         stdout=log,
         stderr=subprocess.STDOUT,
         env=env,
-        preexec_fn=_limit,
         close_fds=True,
-        cwd=bot_dir,
     )
 
-    time.sleep(1.2)
+    time.sleep(1.5)
     if p.poll() is not None:
         try:
             with open(log_yol, "r", encoding="utf-8", errors="replace") as f:
-                satirlar = f.read().strip().splitlines()[-6:]
+                satirlar = f.read().strip().splitlines()[-8:]
             cikti = "\n".join(satirlar) or "(bos log)"
         except Exception as e:
             cikti = f"(log okunamadi: {e})"
@@ -164,8 +111,7 @@ def alt_bot_baslat(yol, chat_id=None):
             try:
                 bot.send_message(
                     chat_id,
-                    f"⚠️ <b>{os.path.basename(yol)}</b> baslar baslamaz coktu:\n"
-                    f"<pre>{cikti[:3500]}</pre>",
+                    f"⚠️ <b>{os.path.basename(yol)}</b> baslar baslamaz coktu:\n<pre>{cikti[:3500]}</pre>",
                 )
             except Exception:
                 pass
@@ -309,7 +255,7 @@ def callback(call):
             durum = "🟢 Calisiyor" if f in running_processes else "🔴 Durdu"
             boyut = os.path.getsize(os.path.join(UPLOAD_FOLDER, f)) // 1024
             msg += f"• <b>{f}</b> ({boyut} KB) — {durum}\n"
-        msg += f"\n🤖 Aktif bot: {len(running_processes)} (sinir yok)"
+        msg += f"\n🤖 Aktif bot: {len(running_processes)}"
         bot.edit_message_text(msg, chat_id, call.message.id, reply_markup=ana_menu())
 
     elif data == "dev":
