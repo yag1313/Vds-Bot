@@ -11,6 +11,7 @@ import threading
 import http.server
 import socketserver
 import resource
+import urllib.request
 
 try:
     import telebot
@@ -32,8 +33,8 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
+POLL_LOCK = threading.Lock()
 
-# Alt botun telebot'unu koduna dokunmadan tek thread'e zorlayan sitecustomize icerigi
 SITECUSTOMIZE_CODE = (
     "try:\n"
     "    import telebot\n"
@@ -51,7 +52,20 @@ if not TOKEN or TOKEN == "TOKEN GIR CANO":
     print("TOKEN env degiskeni girilmemis.")
     sys.exit(1)
 
-bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+
+def webhook_temizle(tok):
+    try:
+        url = f"https://api.telegram.org/bot{tok}/deleteWebhook?drop_pending_updates=true"
+        urllib.request.urlopen(url, timeout=10).read()
+        print("[webhook] temizlendi")
+    except Exception as e:
+        print(f"[webhook] temizlenemedi: {e}")
+
+
+def kalan_instance_var_mi():
+    # Render ayni anda iki container acmissa /tmp altinda kilit dosyasi kontrolu
+    # (aynı container içinde çift başlatmayı engeller)
+    pass
 
 
 # --- Render Web Service icin sahte HTTP portu ---
@@ -131,7 +145,6 @@ def alt_bot_baslat(yol, chat_id=None):
         cwd=bot_dir,
     )
 
-    # 1.2 sn bekle: aninda coktu mu?
     time.sleep(1.2)
     if p.poll() is not None:
         try:
@@ -446,6 +459,9 @@ def dosya_geldi(message):
         except:
             pass
 
+
+webhook_temizle(TOKEN)
+bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 
 print("🚀 CLOWİN Bot Hosting calisiyor...")
 bot.infinity_polling()
