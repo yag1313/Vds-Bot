@@ -3,7 +3,6 @@
 # Build Command: pip install pyTelegramBotAPI telethon aiohttp requests
 
 import os
-import re
 import subprocess
 import sys
 import time
@@ -38,65 +37,65 @@ running_processes = {}
 banned_users = set()
 kilit = threading.Lock()
 
-SITECUSTOMIZE_CODE = """
-import os, sys, builtins, asyncio
-
-try:
-    import telebot
-    _orig_tb = telebot.TeleBot.__init__
-    def _tb(self, token, *a, **kw):
-        kw["threaded"] = False
-        kw["num_threads"] = 1
-        return _orig_tb(self, token, *a, **kw)
-    telebot.TeleBot.__init__ = _tb
-except Exception:
-    pass
-
-try:
-    _phone = os.environ.get("ALT_PHONE", "")
-    _token = os.environ.get("ALT_BOT_TOKEN", "")
-    _code = os.environ.get("ALT_TG_CODE", "")
-    _pass = os.environ.get("ALT_TG_PASS", "")
-    def _safe_input(prompt=""):
-        p = (prompt or "").lower()
-        if "phone" in p or "token" in p:
-            return _token if _token else _phone
-        if "code" in p:
-            return _code
-        if "password" in p:
-            return _pass
-        return ""
-    builtins.input = _safe_input
-except Exception:
-    pass
-
-try:
-    import telethon
-    _orig_start = telethon.TelegramClient.start
-    async def _patched_start(self, phone=None, bot_token=None, *a, **kw):
-        if phone is None and not bot_token:
-            if os.environ.get("ALT_BOT_TOKEN"):
-                bot_token = os.environ["ALT_BOT_TOKEN"]
-            elif os.environ.get("ALT_PHONE"):
-                phone = os.environ["ALT_PHONE"]
-        return await _orig_start(self, phone=phone, bot_token=bot_token, *a, **kw)
-    telethon.TelegramClient.start = _patched_start
-except Exception:
-    pass
-
-try:
-    _orig_get_loop = asyncio.get_event_loop
-    def _safe_get_loop(*a, **kw):
-        try:
-            return _orig_get_loop(*a, **kw)
-        except Exception:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            return loop
-    asyncio.get_event_loop = _safe_get_loop
-except Exception:
-    pass
-"""
+SITECUSTOMIZE_CODE = (
+    "import os, sys, builtins, asyncio\n"
+    "\n"
+    "try:\n"
+    "    import telebot\n"
+    "    _orig_tb = telebot.TeleBot.__init__\n"
+    "    def _tb(self, token, *a, **kw):\n"
+    "        kw['threaded'] = False\n"
+    "        kw['num_threads'] = 1\n"
+    "        return _orig_tb(self, token, *a, **kw)\n"
+    "    telebot.TeleBot.__init__ = _tb\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "try:\n"
+    "    _phone = os.environ.get('ALT_PHONE', '')\n"
+    "    _token = os.environ.get('ALT_BOT_TOKEN', '')\n"
+    "    _code = os.environ.get('ALT_TG_CODE', '')\n"
+    "    _pass = os.environ.get('ALT_TG_PASS', '')\n"
+    "    def _safe_input(prompt=''):\n"
+    "        p = (prompt or '').lower()\n"
+    "        if 'phone' in p or 'token' in p:\n"
+    "            return _token if _token else _phone\n"
+    "        if 'code' in p:\n"
+    "            return _code\n"
+    "        if 'password' in p:\n"
+    "            return _pass\n"
+    "        return ''\n"
+    "    builtins.input = _safe_input\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "try:\n"
+    "    import telethon\n"
+    "    _orig_start = telethon.TelegramClient.start\n"
+    "    async def _patched_start(self, phone=None, bot_token=None, *a, **kw):\n"
+    "        if phone is None and not bot_token:\n"
+    "            if os.environ.get('ALT_BOT_TOKEN'):\n"
+    "                bot_token = os.environ['ALT_BOT_TOKEN']\n"
+    "            elif os.environ.get('ALT_PHONE'):\n"
+    "                phone = os.environ['ALT_PHONE']\n"
+    "        return await _orig_start(self, phone=phone, bot_token=bot_token, *a, **kw)\n"
+    "    telethon.TelegramClient.start = _patched_start\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "try:\n"
+    "    _orig_get_loop = asyncio.get_event_loop\n"
+    "    def _safe_get_loop(*a, **kw):\n"
+    "        try:\n"
+    "            return _orig_get_loop(*a, **kw)\n"
+    "        except Exception:\n"
+    "            loop = asyncio.new_event_loop()\n"
+    "            asyncio.set_event_loop(loop)\n"
+    "            return loop\n"
+    "    asyncio.get_event_loop = _safe_get_loop\n"
+    "except Exception:\n"
+    "    pass\n"
+)
 
 if not TOKEN or TOKEN == "TOKEN GIR CANO":
     print("TOKEN env degiskeni girilmemis.")
@@ -107,9 +106,9 @@ def webhook_temizle(tok):
     try:
         url = "https://api.telegram.org/bot" + tok + "/deleteWebhook?drop_pending_updates=true"
         urllib.request.urlopen(url, timeout=10).read()
-        print("[webhook] temizlendi: " + tok[:10] + "...")
+        print("[webhook] temizlendi: " + tok[:10])
     except Exception as e:
-        print("[webhook] temizlenemedi: " + str(e))
+        print("[webhook] hata: " + str(e))
 
 
 def token_temizle_409(tok):
@@ -124,7 +123,7 @@ def token_temizle_409(tok):
             "https://api.telegram.org/bot" + tok + "/getUpdates?timeout=0&limit=1",
             timeout=10,
         ).read()
-        print("[409 kalkan] token oturumu sifirlandi: " + tok[:10] + "...")
+        print("[409 kalkan] token oturumu sifirlandi: " + tok[:10])
     except Exception:
         pass
 
@@ -177,11 +176,25 @@ def sitecustomize_birak(klasorler):
 
 
 def token_bul_koddan(yol):
+    # Regex yok: duz metin taramasi ile token ayikla
     try:
         with open(yol, "r", encoding="utf-8", errors="replace") as f:
             icerik = f.read()
-        m = re.search(r"(?:BOT_TOKEN|TOKEN|bot_token)\\s*=\\s*[\\"']([0-9]{6,}:[A-Za-z0-9_-]{20,})[\\"']", icerik)
-        return m.group(1) if m else ""
+        for satir in icerik.splitlines():
+            if ":" not in satir:
+                continue
+            if "=" not in satir:
+                continue
+            sol, sag = satir.split("=", 1)
+            sol_u = sol.upper()
+            if "TOKEN" not in sol_u:
+                continue
+            sag = sag.strip().strip(",").strip()
+            if (sag.startswith('"') and sag.endswith('"')) or (sag.startswith("'") and sag.endswith("'")):
+                sag = sag[1:-1]
+            if ":" in sag and len(sag) > 20:
+                return sag
+        return ""
     except Exception:
         return ""
 
@@ -249,15 +262,15 @@ def alt_bot_baslat(yol, chat_id=None):
         try:
             with open(log_yol, "r", encoding="utf-8", errors="replace") as f:
                 satirlar = f.read().strip().splitlines()[-8:]
-            cikti = "\\n".join(satirlar) or "(bos log)"
+            cikti = "\n".join(satirlar) or "(bos log)"
         except Exception as e:
             cikti = "(log okunamadi: " + str(e) + ")"
-        print("[alt bot coktu] " + os.path.basename(yol) + "\\n" + cikti)
+        print("[alt bot coktu] " + os.path.basename(yol) + "\n" + cikti)
         if chat_id:
             try:
                 bot.send_message(
                     chat_id,
-                    "⚠️ <b>" + os.path.basename(yol) + "</b> baslar baslamaz coktu:\\n<pre>" + cikti[:3500] + "</pre>",
+                    "⚠️ <b>" + os.path.basename(yol) + "</b> baslar baslamaz coktu:\n<pre>" + cikti[:3500] + "</pre>",
                 )
             except Exception:
                 pass
@@ -348,9 +361,9 @@ def start(message):
         return
     bot.send_message(
         message.chat.id,
-        "👋 Selam <b>" + message.from_user.first_name + "</b>, CLOWİN Bot Hosting'e hos geldin.\\n\\n"
-        "⚜️ Dev : " + DEVELOPER_USERNAME + "\\n"
-        "⚜️ Kanal : " + KANAL + "\\n\\n"
+        "👋 Selam <b>" + message.from_user.first_name + "</b>, CLOWİN Bot Hosting'e hos geldin.\n\n"
+        "⚜️ Dev : " + DEVELOPER_USERNAME + "\n"
+        "⚜️ Kanal : " + KANAL + "\n\n"
         "🔽 Asagidaki butonlarla botlarini yonet:",
         reply_markup=ana_menu(),
     )
@@ -404,18 +417,18 @@ def callback(call):
         if not dosyalar:
             bot.edit_message_text("📂 Hic dosya yok cano.", chat_id, call.message.id, reply_markup=ana_menu())
             return
-        msg = "📋 Dosyalarin:\\n\\n"
+        msg = "📋 Dosyalarin:\n\n"
         for f in dosyalar:
             durum = "🟢 Calisiyor" if f in running_processes else "🔴 Durdu"
             boyut = os.path.getsize(os.path.join(UPLOAD_FOLDER, f)) // 1024
-            msg += "• <b>" + f + "</b> (" + str(boyut) + " KB) — " + durum + "\\n"
-        msg += "\\n🤖 Aktif bot: " + str(len(running_processes))
+            msg += "• <b>" + f + "</b> (" + str(boyut) + " KB) — " + durum + "\n"
+        msg += "\n🤖 Aktif bot: " + str(len(running_processes))
         bot.edit_message_text(msg, chat_id, call.message.id, reply_markup=ana_menu())
 
     elif data == "dev":
         bot.edit_message_text(
-            "👨‍💻 Developer : " + DEVELOPER_USERNAME + "\\n"
-            "⚜️ Kanal : " + KANAL + "\\n"
+            "👨‍💻 Developer : " + DEVELOPER_USERNAME + "\n"
+            "⚜️ Kanal : " + KANAL + "\n"
             "🔗 " + KANAL_LINK,
             chat_id, call.message.id, reply_markup=ana_menu()
         )
@@ -481,7 +494,7 @@ def dosya_sil_adim(message):
     onay = types.InlineKeyboardMarkup()
     onay.add(types.InlineKeyboardButton("✅ Onayla", callback_data="confirm_delete_" + dosya))
     onay.add(types.InlineKeyboardButton("❌ Iptal", callback_data="list_files"))
-    bot.reply_to(message, "📂 <b>" + dosya + "</b>\\nBoyut: " + str(boyut) + " KB\\nDurum: " + durum + "\\n\\nSilmek istiyor musun?", reply_markup=onay)
+    bot.reply_to(message, "📂 <b>" + dosya + "</b>\nBoyut: " + str(boyut) + " KB\nDurum: " + durum + "\n\nSilmek istiyor musun?", reply_markup=onay)
 
 
 def kutuphane_kur_adim(message):
@@ -490,7 +503,7 @@ def kutuphane_kur_adim(message):
         subprocess.check_call([sys.executable, "-m", "pip", "install", lib])
         bot.reply_to(message, "📦 Kuruldu: " + lib)
     except Exception as e:
-        bot.reply_to(message, "⚠️ Kurulamadi:\\n" + str(e))
+        bot.reply_to(message, "⚠️ Kurulamadi:\n" + str(e))
 
 
 def bot_olustur_adim(message):
@@ -568,20 +581,4 @@ def dosya_geldi(message):
     running_processes[doc.file_name] = proc
     if proc.poll() is None:
         bot.reply_to(message, "✅ Calistirildi: " + doc.file_name + " (" + str(len(running_processes)) + " aktif)")
-    else:
-        bot.reply_to(message, "❌ Calistirilamadi (coktu): " + doc.file_name + " — log yukarida")
-    if message.from_user.id != DEVELOPER_ID and DEVELOPER_ID:
-        butonlar = types.InlineKeyboardMarkup()
-        butonlar.add(
-            types.InlineKeyboardButton("🗑 Sil", callback_data="dev_delete_" + doc.file_name + "_" + str(message.from_user.id)),
-            types.InlineKeyboardButton("⛔ Banla", callback_data="dev_ban_" + str(message.from_user.id)),
-            types.InlineKeyboardButton("⛔ Durdur", callback_data="dev_stop_" + doc.file_name),
-        )
-        boyut = os.path.getsize(yol) // 1024
-        try:
-            bot.send_message(
-                DEVELOPER_ID,
-                "📤 Yeni dosya yuklendi\\n\\n"
-                "• Ad: " + doc.file_name + "\\n"
-                "• Boyut: " + str(boyut) + " KB\\n"
-                "• User: @" + (mes
+    else
