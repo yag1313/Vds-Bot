@@ -28,20 +28,27 @@ kilit = threading.Lock()
 if not TOKEN:
     sys.exit("TOKEN yok")
 
+
 def health():
     port = int(os.environ.get("PORT", "8080"))
+
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"ok")
+
         def log_message(self, *a):
             pass
+
     class S(socketserver.ThreadingTCPServer):
         allow_reuse_address = True
+
     S(("0.0.0.0", port), H).serve_forever()
 
+
 threading.Thread(target=health, daemon=True).start()
+
 
 def clean_token(tok):
     if ":" not in tok:
@@ -52,32 +59,139 @@ def clean_token(tok):
     except Exception:
         pass
 
+
 clean_token(TOKEN)
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML", threaded=False)
 
+# =========================================================================
+# SITECODE: Alt botlarin icindeki TUM thread acma / input / kutuphane
+# cagrilarini kisitlayan merkezi yama.
+# =========================================================================
 SITE_CODE = (
-    "import os, builtins\n"
+    "import os, sys, builtins, asyncio, concurrent.futures, threading\n"
+    "\n"
+    "# 1) ThreadPoolExecutor / asyncio executor: max_workers=1'e zorla\n"
     "try:\n"
-    "    import telebot\n"
-    "    _o = telebot.TeleBot.__init__\n"
-    "    def _n(self, t, *a, **k):\n"
-    "        k['threaded'] = False\n"
-    "        k['num_threads'] = 1\n"
-    "        return _o(self, t, *a, **k)\n"
-    "    telebot.TeleBot.__init__ = _n\n"
+    "    _orig_tpe_init = concurrent.futures.ThreadPoolExecutor.__init__\n"
+    "    def _tpe_init(self, max_workers=None, *a, **kw):\n"
+    "        return _orig_tpe_init(self, max_workers=1, *a, **kw)\n"
+    "    concurrent.futures.ThreadPoolExecutor.__init__ = _tpe_init\n"
     "except Exception:\n"
     "    pass\n"
+    "\n"
+    "# 2) asyncio.to_thread / run_in_executor: executor kullanma, dogrudan cagir\n"
     "try:\n"
-    "    _p = os.environ.get('ALT_PHONE','')\n"
-    "    _t = os.environ.get('ALT_BOT_TOKEN','')\n"
-    "    def _in(p=''):\n"
-    "        p = (p or '').lower()\n"
-    "        if 'phone' in p or 'token' in p: return _t or _p\n"
+    "    async def _no_thread(fn, *a, **kw):\n"
+    "        return fn(*a, **kw)\n"
+    "    asyncio.to_thread = _no_thread\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "# 3) telebot: threaded=False + num_threads=1\n"
+    "try:\n"
+    "    import telebot\n"
+    "    _tb_orig = telebot.TeleBot.__init__\n"
+    "    def _tb_patch(self, t, *a, **k):\n"
+    "        k['threaded'] = False\n"
+    "        k['num_threads'] = 1\n"
+    "        return _tb_orig(self, t, *a, **k)\n"
+    "    telebot.TeleBot.__init__ = _tb_patch\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "# 4) python-telegram-bot (v13 + v20+): concurrent_updates=False, worker=1\n"
+    "try:\n"
+    "    import telegram\n"
+    "    import telegram.ext as _te\n"
+    "    if hasattr(_te, 'Application'):\n"
+    "        _app_orig = _te.Application.__init__\n"
+    "        def _app_patch(self, *a, **k):\n"
+    "            k['concurrent_updates'] = False\n"
+    "            return _app_orig(self, *a, **k)\n"
+    "        _te.Application.__init__ = _app_patch\n"
+    "    if hasattr(_te, 'Updater'):\n"
+    "        _upd_orig = _te.Updater.__init__\n"
+    "        def _upd_patch(self, *a, **k):\n"
+    "            k.setdefault('workers', 1)\n"
+    "            return _upd_orig(self, *a, **k)\n"
+    "        _te.Updater.__init__ = _upd_patch\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "# 5) aiogram: Dispatcher worker thread'lerini 1'e cek\n"
+    "try:\n"
+    "    import aiogram\n"
+    "    from aiogram import Dispatcher\n"
+    "    _dp_orig = Dispatcher.__init__\n"
+    "    def _dp_patch(self, *a, **k):\n"
+    "        return _dp_orig(self, *a, **k)\n"
+    "    # aiogram zaten tek loop, ek thread acmaz; sadece import tetikle\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "# 6) telethon: input() sormadan otomatik token/phone + start()\n"
+    "try:\n"
+    "    _p = os.environ.get('ALT_PHONE', '')\n"
+    "    _t = os.environ.get('ALT_BOT_TOKEN', '')\n"
+    "    _c = os.environ.get('ALT_TG_CODE', '')\n"
+    "    _pw = os.environ.get('ALT_TG_PASS', '')\n"
+    "    def _in(prompt=''):\n"
+    "        p = (prompt or '').lower()\n"
+    "        if 'phone' in p or 'token' in p:\n"
+    "            return _t or _p\n"
+    "        if 'code' in p:\n"
+    "            return _c\n"
+    "        if 'password' in p:\n"
+    "            return _pw\n"
     "        return ''\n"
     "    builtins.input = _in\n"
+    "    import telethon\n"
+    "    _ts_orig = telethon.TelegramClient.start\n"
+    "    async def _ts_patch(self, phone=None, bot_token=None, *a, **kw):\n"
+    "        if phone is None and not bot_token:\n"
+    "            if os.environ.get('ALT_BOT_TOKEN'):\n"
+    "                bot_token = os.environ['ALT_BOT_TOKEN']\n"
+    "            elif os.environ.get('ALT_PHONE'):\n"
+    "                phone = os.environ['ALT_PHONE']\n"
+    "        return await _ts_orig(self, phone=phone, bot_token=bot_token, *a, **kw)\n"
+    "    telethon.TelegramClient.start = _ts_patch\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "# 7) asyncio.get_event_loop: loop yoksa sessizce yeni loop ac\n"
+    "try:\n"
+    "    _gl_orig = asyncio.get_event_loop\n"
+    "    def _gl_patch(*a, **kw):\n"
+    "        try:\n"
+    "            return _gl_orig(*a, **kw)\n"
+    "        except Exception:\n"
+    "            loop = asyncio.new_event_loop()\n"
+    "            asyncio.set_event_loop(loop)\n"
+    "            return loop\n"
+    "    asyncio.get_event_loop = _gl_patch\n"
+    "except Exception:\n"
+    "    pass\n"
+    "\n"
+    "# 8) threading.Thread.start(): limit asimi yerine sessizce calistir\n"
+    "try:\n"
+    "    _th_orig_start = threading.Thread.start\n"
+    "    def _th_patch(self):\n"
+    "        try:\n"
+    "            return _th_orig_start(self)\n"
+    "        except RuntimeError as e:\n"
+    "            if 'start new thread' in str(e):\n"
+    "                # thread acilamadi -> hedefi ayni thread'de senkron calistir\n"
+    "                try:\n"
+    "                    self.run()\n"
+    "                except Exception:\n"
+    "                    pass\n"
+    "                return None\n"
+    "            raise\n"
+    "    threading.Thread.start = _th_patch\n"
     "except Exception:\n"
     "    pass\n"
 )
+
 
 def write_site(folder):
     try:
@@ -86,6 +200,7 @@ def write_site(folder):
             f.write(SITE_CODE)
     except Exception:
         pass
+
 
 def kill_proc(name):
     with kilit:
@@ -102,11 +217,13 @@ def kill_proc(name):
                 pass
         return True
 
+
 def kill_all():
     for n in list(procs.keys()):
         kill_proc(n)
     subprocess.run(["pkill", "-9", "-f", FOLDER], check=False)
     subprocess.run(["pkill", "-9", "-f", "clowinbigdata"], check=False)
+
 
 def find_token(path):
     try:
@@ -120,14 +237,13 @@ def find_token(path):
         pass
     return ""
 
+
 def start_bot(path, chat_id=None):
-    # Gelen yol göreceli olabilir (ClowiN_files/x.py veya x.py); mutlak yola çevir
     if not os.path.isabs(path):
         if os.path.exists(path):
             path = os.path.abspath(path)
         else:
-            cand = os.path.join(os.path.abspath("."), FOLDER, os.path.basename(path))
-            path = os.path.abspath(cand)
+            path = os.path.abspath(os.path.join(os.path.abspath("."), FOLDER, os.path.basename(path)))
     base = os.path.dirname(path)
     for d in [base, os.path.abspath("."), os.path.abspath(FOLDER)]:
         write_site(d)
@@ -137,6 +253,8 @@ def start_bot(path, chat_id=None):
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
     env["MALLOC_ARENA_MAX"] = "2"
+    env["OPENBLAS_NUM_THREADS"] = "1"
+    env["OMP_NUM_THREADS"] = "1"
     env["ALT_PHONE"] = ALT_PHONE
     env["ALT_BOT_TOKEN"] = ALT_TOKEN
     env["PYTHONPATH"] = base + os.pathsep + os.path.abspath(".") + os.pathsep + env.get("PYTHONPATH", "")
@@ -152,6 +270,7 @@ def start_bot(path, chat_id=None):
             pass
     return p
 
+
 def menu():
     m = types.InlineKeyboardMarkup(row_width=2)
     m.add(types.InlineKeyboardButton("📥 Dosya Yükle", callback_data="up"), types.InlineKeyboardButton("🗑 Dosya Sil", callback_data="del"))
@@ -161,9 +280,11 @@ def menu():
     m.add(types.InlineKeyboardButton("📂 Dosyalarım", callback_data="ls"), types.InlineKeyboardButton("👨‍💻 Developer", callback_data="dev"))
     return m
 
+
 @bot.message_handler(commands=["start"])
 def cmd_start(m):
     bot.send_message(m.chat.id, "👋 Selam <b>" + m.from_user.first_name + "</b>\n\n⚜️ Dev: " + DEV_USER + "\n⚜️ Kanal: " + KANAL, reply_markup=menu())
+
 
 @bot.callback_query_handler(func=lambda c: True)
 def cb(c):
@@ -220,6 +341,7 @@ def cb(c):
             pass
         bot.edit_message_text("🗑 Silindi: " + f, cid, mid)
 
+
 def step_del(m):
     f = m.text.strip()
     if not os.path.exists(os.path.join(FOLDER, f)):
@@ -229,12 +351,14 @@ def step_del(m):
     k.add(types.InlineKeyboardButton("✅ Onayla", callback_data="okdel_" + f))
     bot.reply_to(m, "Silinsin mi: " + f, reply_markup=k)
 
+
 def step_lib(m):
     try:
         subprocess.check_call([sys.executable, "-m", "pip", "install", m.text.strip()])
         bot.reply_to(m, "📦 Kuruldu.")
     except Exception as e:
         bot.reply_to(m, "⚠️ " + str(e))
+
 
 def step_mk(m):
     f = "bot_" + str(int(time.time())) + ".py"
@@ -245,10 +369,12 @@ def step_mk(m):
     procs[f] = pr
     bot.reply_to(m, "✅ Başlatıldı: " + f)
 
+
 def step_stop(m):
     f = m.text.strip()
     ok = kill_proc(f)
     bot.reply_to(m, "⛔ Durduruldu." if ok else "❌ Çalışmıyor.")
+
 
 def step_start(m):
     f = m.text.strip()
@@ -258,6 +384,7 @@ def step_start(m):
         return
     procs[f] = start_bot(p, m.chat.id)
     bot.reply_to(m, "🟢 Başlatıldı: " + f)
+
 
 @bot.message_handler(content_types=["document"])
 def on_doc(m):
@@ -272,6 +399,7 @@ def on_doc(m):
     kill_proc(doc.file_name)
     procs[doc.file_name] = start_bot(p, m.chat.id)
     bot.reply_to(m, "✅ Çalıştırıldı: " + doc.file_name)
+
 
 print("🚀 CLOWİN Bot Hosting çalışıyor...")
 bot.infinity_polling()
