@@ -13,7 +13,7 @@ except ImportError:
     import telebot
     from telebot import types
 
-TOKEN = "9043329609:AAHtUveJXkguTfRnseKyG-pPkxAFO_Qf3oA"
+TOKEN = "9043329609:AAHnxDQOJyYU_7Th7P3SyLzn_BRlOkDA3cc"
 DEVELOPER_ID = 8564682967
 DEVELOPER_USERNAME = "@ClowiNBiG"
 KANAL = "@onorj"
